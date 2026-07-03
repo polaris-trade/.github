@@ -1,148 +1,127 @@
 # Polaris Trade
 
-> **"Polaris Trade" is a working name.** It is a placeholder until a permanent brand is picked. Repos, tags, and docs may be renamed once that lands.
+_(Yes, "Polaris Trade" is just a placeholder — I haven't landed on a real name yet. Once I do, expect the repos, tags, and this doc to get renamed.)_
 
-Umbrella for a set of low-latency Rust networking crates aimed at market-data ingestion and trading protocols. Organised as many small independent repos rather than one monolith so that:
+This is the umbrella project for a handful of low-latency Rust crates for market-data ingestion and trading protocols. I've split it into a bunch of small, independent repos instead of one big monorepo, mostly because:
 
-- Each layer publishes on its own cadence.
-- Open-source and proprietary modules stay physically separated.
-- Downstream users depend only on the parts they need.
+- each layer can move at its own pace and tag releases independently
+- open-source and proprietary pieces need different visibility, and mixing them in one repo makes that awkward
+- people should only have to pull in the parts they actually need
 
-All public repos here are dual-licensed under **MIT OR Apache-2.0** (the standard Rust ecosystem split). Proprietary modules are not published in this org.
+Every **public** repo here is dual-licensed MIT OR Apache-2.0 — the usual Rust-ecosystem choice. The proprietary bits live in the same org, but as private repos that only invited contributors and customers can see.
 
-## Modules
+## What's here
 
 ### Infrastructure
 
-| Repo | Purpose |
-| ---- | ------- |
-| [`ci`](https://github.com/polaris-trade/ci) | Reusable GitHub Actions workflows shared by every Rust module: `rust-ci`, `pr-title`, `release` (via `release-plz`), and a `msrv-bump` dispatcher that fans PRs out to every downstream module. |
-| [`_template-rs`](https://github.com/polaris-trade/_template-rs) | `cargo-generate` template for spinning up a new Rust module. Ships CI stubs, MSRV pin, MCP servers, `lat.md/` scaffold, `release-plz` config, git hooks, and dual license out of the box. |
+| Repo                                                            | What it does                                                                                                                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`ci`](https://github.com/polaris-trade/ci)                     | Shared GitHub Actions workflows used by every Rust module — `rust-ci`, `pr-title`, `release` (via release-plz), plus an `msrv-bump` dispatcher that fans a PR out to every downstream module.           |
+| [`_template-rs`](https://github.com/polaris-trade/_template-rs) | The cargo-generate template I use to bootstrap a new module. Comes with CI stubs, an MSRV pin, MCP servers, a `lat.md/` scaffold, release-plz config, git hooks, and the dual license already wired up. |
 
 ### Transport layer
 
-Low-level networking primitives. Split by backend so each can pin a different feature set (async runtime, syscall interface, kernel bypass).
+The low-level networking primitives, split by backend so each one can pin its own feature set (async runtime, syscall interface, kernel bypass, whatever).
 
-| Repo | Backend | Notes |
-| ---- | ------- | ----- |
-| [`transport-core`](https://github.com/polaris-trade/transport-core) | (none) | Shared traits, error types, address parsing. Every backend depends on this. |
-| [`transport-tokio`](https://github.com/polaris-trade/transport-tokio) | `tokio` | Portable async runtime. |
-| [`transport-mio`](https://github.com/polaris-trade/transport-mio) | `mio` | Raw event loop, no async runtime. |
-| [`transport-io-uring`](https://github.com/polaris-trade/transport-io-uring) | `io_uring` | Linux only. Targets zero-copy paths. |
-| [`transport-afxdp`](https://github.com/polaris-trade/transport-afxdp) | `AF_XDP` | Linux kernel-bypass sockets. |
-| [`transport-dpdk`](https://github.com/polaris-trade/transport-dpdk) | DPDK | Full user-space networking. |
+| Repo                                                                  | Backend | Notes                                                                         |
+| --------------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------- |
+| [`transport-core`](https://github.com/polaris-trade/transport-core)   | none    | Shared traits, error types, address parsing. Everything else depends on this. |
+| [`transport-tokio`](https://github.com/polaris-trade/transport-tokio) | tokio   | The portable, async-runtime option.                                           |
+| [`transport-mio`](https://github.com/polaris-trade/transport-mio)     | mio     | Raw event loop, no async runtime involved.                                    |
+
+The faster stuff — `io_uring`, `AF_XDP`, `DPDK` — is reserved for the commercial modules and isn't available publicly.
 
 ### Client protocols
 
-Wire-format implementations of common market-data and order-entry protocols.
+Session-layer protocols based on [NASDAQ](https://data.nasdaq.com/market-data-specifications)'s specifications
 
-| Repo | Protocol |
-| ---- | -------- |
-| [`client-moldudp`](https://github.com/polaris-trade/client-moldudp) | MoldUDP64 (Nasdaq market-data multicast framing). |
-| [`client-soupbintcp`](https://github.com/polaris-trade/client-soupbintcp) | SoupBinTCP (Nasdaq order-entry session layer). |
+| Repo                                                                      | Protocol                                                                                  |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| [`client-moldudp`](https://github.com/polaris-trade/client-moldudp)       | MoldUDP64 — the Nasdaq UDP multicast framing used by ITCH feeds.                          |
+| [`client-soupbintcp`](https://github.com/polaris-trade/client-soupbintcp) | SoupBinTCP — the Nasdaq TCP session layer used by both ITCH feeds and OUCH (order entry). |
 
-More clients (ITCH, OUCH, FIX subsets) will be added as they are needed.
+## Setting up locally
 
-## Local tooling setup
+Every module in this org assumes the same toolchain. Fair warning: **I've only actually tested this on macOS.** The Linux and Windows sections below are incomplete.
 
-Every Rust module in this org expects the same local toolchain. **Only macOS is verified today.** Linux and Windows instructions are placeholders until they can be tested on real hardware.
-
-### macOS (verified)
+### macOS
 
 ```bash
-# Rust toolchain. Actual version is pinned per module in rust-toolchain.toml.
+# Rust toolchain — exact version is pinned per-module in rust-toolchain.toml
 brew install rustup && rustup default stable
 
-# Test runner and task runner
+# test runner + task runner
 cargo install cargo-nextest just
 
-# Git hooks and Conventional Commits linter
+# git hooks + commit linter
 brew install lefthook convco
 
-# Knowledge-graph tool used across modules
-npm install -g lat.md    # or: pnpm add -g lat.md
+# knowledge-graph tool used across modules
+npm install -g lat.md    # or pnpm add -g lat.md
 
-# Optional profiling helpers
+# optional profiling tools
 brew install samply
 cargo install cargo-flamegraph
 ```
 
-### Linux (TODO, not tested)
+### Linux (untested — help wanted)
 
-Everything above should have a working equivalent through `apt`, `dnf`, `pacman`, or `cargo install`. `lefthook`, `convco`, and `actionlint` all ship prebuilt static binaries. Verified setup instructions will land here once tested on a real Linux box.
+I'd expect all of the above to have an `apt`/`dnf`/`pacman`/`cargo install` equivalent. `lefthook`, `convco`, and `actionlint` all ship static binaries, so that part should be easy. I'm in a middle of moving out so my workstation is not ready yet.
 
-If you already run these on Linux and want to help: open an issue on any repo with the exact commands that worked and I will fold them in.
+If you've got this running on Linux already, open an issue with the commands that worked and I'll fold them in.
 
-### Windows (TODO, not tested)
+### Windows (also untested)
 
-Expected to work through `winget` or `scoop`. Note that some transport backends (`transport-io-uring`, `transport-afxdp`, `transport-dpdk`) are Linux-only by construction and will not build on Windows. Verified instructions will land here once tested.
+Probably works through `winget` or `scoop`. Same deal as Linux — I'll write real instructions once someone (possibly me) verifies them.
 
-Same offer as above for contributed setup steps.
+## If you're cloning everything
 
-## Workspace layout (for contributors)
-
-If you clone every module side by side (recommended for cross-repo work), the layout looks like:
+For cross-repo work I'd recommend cloning every module side by side:
 
 ```
-polaris-trade/                # local VS Code workspace, not a git repo
-  ci/                         # infrastructure: shared reusable CI workflows
-  _template-rs/               # infrastructure: module bootstrap template
-  transport-core/             # transport: shared traits
-  transport-tokio/            # transport: tokio backend
-  transport-mio/              # transport: mio backend
-  transport-io-uring/         # transport: io_uring backend (Linux)
-  transport-afxdp/            # transport: AF_XDP backend (Linux)
-  transport-dpdk/             # transport: DPDK backend
-  client-moldudp/             # protocol: MoldUDP64
-  client-soupbintcp/          # protocol: SoupBinTCP
+polaris-trade/                # local VS Code workspace, not a git repo itself
+  ci/
+  _template-rs/
+  transport-core/
+  transport-tokio/
+  transport-mio/
+  client-moldudp/
+  client-soupbintcp/
 ```
 
-Each folder is its own independent git repo with its own `Cargo.toml`. The parent `polaris-trade/` folder itself is **not** a git repo. It exists only as a VS Code workspace so all modules can be edited in one window. See `config.code-workspace`.
+Each folder is its own repo with its own `Cargo.toml`. The `polaris-trade/` parent folder is just a VS Code workspace (see `config.code-workspace`) — it's never itself a git repo.
 
 ## Licensing
 
-Every public repo in this org is dual-licensed. You may use it under **either**:
+Public repos are dual-licensed. Use them under whichever you prefer:
 
-- the [MIT license](https://opensource.org/licenses/MIT), **or**
-- the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0),
+- [MIT](https://opensource.org/licenses/MIT), or
+- [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
 
-whichever you prefer. This is the same split used by `serde`, `tokio`, `hyper`, and most of the Rust ecosystem.
+same split as serde, tokio, hyper, and most of the Rust world.
 
-**Plain-English summary (best effort, not legal advice).** I am not a lawyer. If any of this matters for your use case, get a real one.
+I'm not a lawyer, so take the following as a rough summary rather than legal advice:
 
-- **Yes, anyone can fork any public repo, modify it, and redistribute it,** including commercially. That is the whole point of MIT and Apache-2.0.
-- You must keep the original copyright notice and license text in your fork or redistribution.
-- No warranty is provided. If it breaks your system, you cannot sue me for damages.
-- Apache-2.0 additionally grants an explicit patent license, which is useful if any of the wire protocols implemented here ever turn out to be patent-encumbered.
-- Contributions submitted to a public repo are assumed to be offered under the same MIT-OR-Apache-2.0 terms (following Apache 2.0 §5).
+You can fork, modify, and redistribute any public repo here, commercial use included — that's the point of picking these licenses. Keep the original copyright notice and license text when you do. There's no warranty; if something breaks in your system, that's on you, not me. Apache-2.0 also comes with an explicit patent grant, which matters if any of these wire protocols end up being patent-encumbered somewhere down the line. Anything you contribute to a public repo is assumed offered under the same MIT-OR-Apache-2.0 terms (per Apache 2.0 §5) — no separate CLA involved.
 
-**Proprietary modules are not part of this org and are not covered by the licenses above.** They live in separate private repos.
+Proprietary modules sit in the same org as private repos and aren't covered by any of this — access is invite-only rather than public. So: if you can see a repo, it's dual-licensed as above. If you can't, it's either commercial or just not public yet.
 
-If you spot something that looks legally wrong (bad SPDX identifier, missing NOTICE, mismatched `LICENSE-*` file), open an issue. I would rather correct it than have someone rely on a misunderstanding.
+Spot something legally off — wrong SPDX tag, missing NOTICE, mismatched LICENSE file? Open an issue. I'd rather fix it than have someone rely on a mistake.
 
-## Status
+## Where things stand
 
-Early stage. Most repos are scaffolding plus a working CI matrix, without functional code yet. Expect:
+Early days. Most repos are scaffolding with a working CI matrix and not much actual functionality yet. Expect breaking changes, force-pushes to feature branches, and gaps in tests and docs until each module hits its first `0.1.x` tag.
 
-- breaking changes and API churn until a `0.1.x` tag lands on each module,
-- force-pushes on feature branches,
-- missing tests and documentation gaps.
-
-Do not use in production yet. Watch or star a repo if you want a notification when its first tag lands.
+Don't put this in production yet. Watch or star a repo if you want to know when that changes.
 
 ## Contributing
 
-Contributions are welcome once the modules have something to contribute to. Ground rules:
-
-- **Conventional Commits.** Enforced locally by `lefthook.yml` (runs `convco` on `commit-msg`) and in CI by the shared `pr-title` workflow.
-- **Local git hooks.** Every module ships a `lefthook.yml`. Run `just hooks` (or `lefthook install`) once per clone.
-- **Open an issue before large PRs.** Small typo or docs fixes are fine to send directly.
-- **No CLA.** Contributions are accepted under the module's stated license.
+Happy to take contributions once there's something worth contributing to. A few ground rules: commit messages follow Conventional Commits (enforced locally via `lefthook.yml` running `convco`, and in CI via the shared `pr-title` workflow); run `just hooks` (or `lefthook install`) once per clone to get the git hooks set up; open an issue before sending a large PR, though small typo/docs fixes are fine to send straight away; and there's no CLA — contributions are accepted under whatever license the module already uses.
 
 ## Security
 
-If you find a security issue, please **do not** open a public issue. Report it privately through the module's GitHub Security Advisories tab. A formal `SECURITY.md` will land in each module once it reaches a tagged release.
+Found a security issue? Please don't open a public issue for it — use the module's GitHub Security Advisories tab instead. A proper `SECURITY.md` will land in each module once it has a tagged release.
 
 ## Contact
 
-Issues on the relevant repo are the fastest route. For anything not tied to a specific module, open an issue against the `.github` meta repo (once it exists) or reach out via the GitHub profile of the org.
+Opening an issue on the relevant repo is the fastest way to reach me. For anything that doesn't belong to a specific module, use the `.github` meta repo once it exists, or find me through the org's GitHub profile.
